@@ -1,0 +1,912 @@
+<title>Сверка платежей</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+/* Layout: одна рабочая колонка — шапка с действиями, период, вывод, показатели, затем таблицы; на широком экране таблицы идут в две колонки. */
+:root {
+  --bg: #F2F5F4;
+  --surface: #FFFFFF;
+  --ink: #13232B;
+  --muted: #5A6A71;
+  --line: #D9E1DF;
+  --accent: #0D6680;
+  --accent-ink: #FFFFFF;
+  --auto: #1C7A8E;
+  --manual: #C9841A;
+  --none: #B4432D;
+  --chip: #E4EBE9;
+  --warn-bg: #FFF3DC;
+  --warn-ink: #6E4500;
+  --focus: #0D6680;
+  --display: "Golos Text", "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --r: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0E161A; --surface: #152128; --ink: #E3EBED; --muted: #93A3A9; --line: #25363F;
+    --accent: #4EB2CB; --accent-ink: #05212A; --auto: #4EB2CB; --manual: #E6A747; --none: #E2735A;
+    --chip: #1D2C34; --warn-bg: #3A2B10; --warn-ink: #F2CE8A; --focus: #4EB2CB; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0E161A; --surface: #152128; --ink: #E3EBED; --muted: #93A3A9; --line: #25363F;
+  --accent: #4EB2CB; --accent-ink: #05212A; --auto: #4EB2CB; --manual: #E6A747; --none: #E2735A;
+  --chip: #1D2C34; --warn-bg: #3A2B10; --warn-ink: #F2CE8A; --focus: #4EB2CB; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 15px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 20px 48px;
+}
+.wrap { max-width: 1180px; margin: 0 auto; display: grid; gap: 20px; }
+h1, h2, h3 { font-family: var(--display); margin: 0; text-wrap: balance; letter-spacing: -0.01em; }
+h1 { font-size: 1.75rem; font-weight: 700; }
+h2 { font-size: 1.35rem; font-weight: 600; line-height: 1.3; }
+h3 { font-size: 1.02rem; font-weight: 600; }
+.num, td.num, th.num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.eyebrow { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 500; }
+.muted { color: var(--muted); }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Шапка */
+.top { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; justify-content: space-between; }
+.top .title { display: grid; gap: 2px; min-width: 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn {
+  border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 8px 14px;
+  cursor: pointer; font-weight: 500; display: inline-flex; gap: 8px; align-items: center; white-space: nowrap;
+}
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn.danger { color: var(--none); }
+.btn.small { padding: 4px 10px; font-size: 0.86rem; }
+.btn[disabled] { opacity: 0.5; cursor: not-allowed; }
+.btn svg { width: 16px; height: 16px; flex: none; }
+
+/* Уведомления */
+.notice {
+  background: var(--warn-bg); color: var(--warn-ink); border-radius: var(--r); padding: 10px 14px;
+  display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+}
+.notice p { margin: 0; min-width: 0; }
+.toast {
+  position: fixed; left: 50%; transform: translateX(-50%); z-index: 20;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 8px; max-width: calc(100% - 32px);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.2);
+}
+
+/* Зона загрузки */
+.drop {
+  border: 1.5px dashed var(--line); border-radius: var(--r); padding: 14px 16px; display: flex; gap: 12px;
+  align-items: center; justify-content: space-between; flex-wrap: wrap; background: var(--surface);
+}
+.drop.over { border-color: var(--accent); background: var(--chip); }
+.drop p { margin: 0; }
+
+/* Импорт */
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 18px; display: grid; gap: 16px; min-width: 0; }
+.panel-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: baseline; }
+.form-row { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-end; }
+.field { display: grid; gap: 4px; min-width: 0; }
+.field label, .field .lbl { font-size: 0.8rem; color: var(--muted); }
+.field select, .field input { border: 1px solid var(--line); background: var(--bg); border-radius: 6px; padding: 6px 8px; max-width: 100%; }
+.map-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px 16px; }
+.map-grid select { width: 100%; }
+.req { color: var(--none); }
+.stats-line { display: flex; flex-wrap: wrap; gap: 6px 18px; font-variant-numeric: tabular-nums; }
+.stats-line b { font-weight: 600; }
+.warn { color: var(--warn-ink); background: var(--warn-bg); padding: 8px 12px; border-radius: 6px; margin: 0; }
+
+/* Период */
+.period { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border: 0; background: var(--chip); border-radius: 999px; padding: 5px 12px; cursor: pointer; font-size: 0.9rem; }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.range { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.range input { border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 5px 8px; }
+
+/* Вывод и показатели */
+.lead { display: grid; gap: 6px; }
+.lead p { margin: 0; color: var(--muted); max-width: 70ch; }
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; display: grid; gap: 4px; position: relative; overflow: hidden; }
+.kpi .k-label { display: flex; align-items: center; gap: 8px; font-size: 0.86rem; color: var(--muted); }
+.dot { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.kpi .k-n { font-family: var(--display); font-size: 1.7rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.kpi .k-n small { font-size: 0.9rem; color: var(--muted); font-weight: 500; margin-left: 6px; }
+.kpi .k-sum { font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 0.92rem; }
+.c-auto { background: var(--auto); } .c-manual { background: var(--manual); } .c-none { background: var(--none); } .c-total { background: var(--ink); }
+
+.sumbar { display: grid; gap: 8px; }
+.bar { display: flex; height: 14px; border-radius: 4px; overflow: hidden; background: var(--chip); }
+.bar > span { display: block; height: 100%; min-width: 0; }
+.bar > span + span { border-left: 2px solid var(--surface); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 0.86rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Карточки с таблицами */
+.grid2 { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 16px 18px; display: grid; gap: 12px; min-width: 0; }
+.card-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.scroll { overflow-x: auto; min-width: 0; }
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
+th { text-align: left; font-weight: 500; color: var(--muted); font-size: 0.8rem; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr.total td { font-weight: 600; border-bottom: 0; }
+tr.sub td { color: var(--muted); border-bottom: 0; }
+td.purpose { color: var(--muted); min-width: 220px; }
+td.mono, .mono { font-family: var(--mono); font-size: 0.86rem; }
+.share { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.share i { display: block; height: 6px; border-radius: 3px; background: var(--manual); }
+.empty { color: var(--muted); padding: 14px 0; margin: 0; }
+
+.dyn-row { display: grid; grid-template-columns: 88px minmax(0, 1fr) 56px; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.dyn-row:last-child { border-bottom: 0; }
+.dyn-row .bar { height: 10px; }
+.dyn-row .pct { text-align: right; font-weight: 500; }
+.dyn-meta { font-size: 0.8rem; color: var(--muted); grid-column: 2 / 4; margin-top: -4px; }
+
+.days-list { display: grid; gap: 0; }
+.day-item { display: flex; gap: 10px 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.day-item:last-child { border-bottom: 0; }
+.day-item .info { display: grid; min-width: 0; }
+.day-item .info span { overflow-wrap: anywhere; }
+
+footer { color: var(--muted); font-size: 0.84rem; max-width: 80ch; }
+footer p { margin: 0 0 6px; }
+
+@media (max-width: 900px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 720px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } h1 { font-size: 1.45rem; } }
+@media (max-width: 380px) { .kpis { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: no-preference) { .bar > span { transition: width 0.35s ease; } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div class="title">
+      <span class="eyebrow">Операционный отдел · платежи по договорам страхования</span>
+      <h1>Сверка платежей</h1>
+    </div>
+    <div class="actions">
+      <button class="btn primary" id="btnUpload" type="button">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 11V2M4.5 5.5 8 2l3.5 3.5M2.5 10.5v3h11v-3"/></svg>
+        Загрузить выписку
+      </button>
+      <button class="btn" id="btnSample" type="button">Пример данных</button>
+      <button class="btn" id="btnExport" type="button">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 2v9M4.5 7.5 8 11l3.5-3.5M2.5 10.5v3h11v-3"/></svg>
+        Скачать отчёт Excel
+      </button>
+      <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" hidden>
+    </div>
+  </header>
+
+  <div class="notice" id="notice" hidden></div>
+
+  <section class="drop" id="drop" aria-label="Загрузка файла">
+    <p><b>Результат привязки за день</b> <span class="muted">— перетащите сюда файл .xlsx, .xls или .csv. Повторная загрузка за ту же дату заменит данные дня.</span></p>
+    <button class="btn small" id="btnPick" type="button">Выбрать файл</button>
+  </section>
+
+  <section class="panel" id="importPanel" hidden aria-label="Сопоставление колонок"></section>
+
+  <section class="period" aria-label="Период отчёта">
+    <span class="eyebrow">Период</span>
+    <div class="chips" id="chips">
+      <button class="chip" type="button" data-p="last">Последний день</button>
+      <button class="chip" type="button" data-p="week">7 дней</button>
+      <button class="chip" type="button" data-p="month">30 дней</button>
+      <button class="chip" type="button" data-p="all">Все дни</button>
+    </div>
+    <div class="range">
+      <label class="muted" for="from">с</label><input type="date" id="from">
+      <label class="muted" for="to">по</label><input type="date" id="to">
+    </div>
+  </section>
+
+  <main class="wrap" id="report" style="gap:20px"></main>
+
+  <footer>
+    <p><b>Как считается.</b> «Автоматически» — система нашла номер договора в назначении платежа. «Вручную» — платёж не распознан автоматически, договор подобрал сотрудник по БИН/ИИН и сумме взноса. «Не привязан» — платёж остался без договора (пустой статус или «не распознан», «не найден», «не привязан», «ошибка»).</p>
+    <p>Файл обрабатывается в браузере. Колонки определяются по ключевым словам заголовков, сопоставление можно поправить перед сохранением.</p>
+  </footer>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+"use strict";
+/* ============ Утилиты ============ */
+const $ = (s) => document.querySelector(s);
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  if (props) for (const [k, v] of Object.entries(props)) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "text") el.textContent = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? "" : String(v));
+  }
+  for (const kid of kids.flat(Infinity)) {
+    if (kid == null || kid === false) continue;
+    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+const nfMoney = new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const nfMoney2 = new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const nfInt = new Intl.NumberFormat("ru-RU");
+const money = (x) => nfMoney.format(x) + " ₸";
+const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0) + "%";
+const pctExact = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : 0);
+const ruDate = (iso) => iso ? iso.slice(8, 10) + "." + iso.slice(5, 7) + "." + iso.slice(0, 4) : "";
+const ruShort = (iso) => iso ? iso.slice(8, 10) + "." + iso.slice(5, 7) : "";
+const norm = (s) => String(s ?? "").toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ").trim();
+function addDays(iso, n) { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function plural(n, one, few, many) { const m10 = n % 10, m100 = n % 100; return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20) ? few : many; }
+let toastTimer = 0;
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 4200); }
+
+/* ============ Разбор файла ============ */
+const FIELDS = [
+  { key: "date", label: "Дата платежа", inc: ["дата"], exc: ["время", "начал", "оконч"], req: true },
+  { key: "amt", label: "Сумма", inc: ["сумма", "кредит"], exc: ["взнос", "премия"], req: true },
+  { key: "no", label: "Номер документа", inc: ["номер", "№", "док"], exc: ["договор", "дог.", "п/п", "полис", "счет", "бин", "иин"] },
+  { key: "payer", label: "Плательщик", inc: ["плательщ", "контрагент", "отправ", "клиент"], exc: ["бин", "иин", "банк", "счет", "бик"] },
+  { key: "purpose", label: "Назначение платежа", inc: ["назнач", "коммент"] },
+  { key: "status", label: "Статус распознавания / привязки", inc: ["статус", "распозн"], exc: ["оплат"] },
+  { key: "method", label: "Способ привязки", inc: ["способ", "тип привяз", "привязка", "метод"] },
+  { key: "emp", label: "Сотрудник / менеджер", inc: ["менеджер", "ответств", "пользоват", "сотрудник"] },
+  { key: "time", label: "Время привязки", inc: ["время"] },
+  { key: "contract", label: "№ договора", inc: ["договор", "полис"], exc: ["вид", "статус", "способ", "основан"] },
+];
+const NEG_EXACT = ["", "нет", "0", "false", "no", "-", "—"];
+const NEG_PART = ["не распознан", "нераспознан", "не найден", "не привязан", "ошибка", "не опознан"];
+
+function matches(header, f) {
+  const s = norm(header);
+  if (!s) return false;
+  if (f.exc && f.exc.some((w) => s.includes(w))) return false;
+  return f.inc.some((w) => s.includes(w));
+}
+function autoMap(headers) {
+  const used = new Set(), map = {};
+  for (const f of FIELDS) {
+    const i = headers.findIndex((hd, idx) => !used.has(idx) && matches(hd, f));
+    map[f.key] = i;
+    if (i >= 0) used.add(i);
+  }
+  return map;
+}
+function findHeaderRow(aoa) {
+  for (let r = 0; r < Math.min(aoa.length, 30); r++) {
+    const texts = (aoa[r] || []).filter((v) => typeof v === "string" && v.trim() && !/^[\d\s.,:-]+$/.test(v.trim()));
+    if (texts.length >= 3) return r;
+  }
+  return 0;
+}
+function analyzeSheet(name, ws) {
+  const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: "", blankrows: false });
+  const hdrIdx = findHeaderRow(aoa);
+  const width = Math.max(0, ...aoa.slice(hdrIdx, hdrIdx + 50).map((r) => r.length));
+  const headers = Array.from({ length: width }, (_, i) => String((aoa[hdrIdx] || [])[i] ?? "").replace(/\s+/g, " ").trim() || "Колонка " + (i + 1));
+  const map = autoMap(headers);
+  const score = FIELDS.reduce((s, f) => s + (map[f.key] >= 0 ? (f.req ? 3 : 1) : 0), 0);
+  return { name, aoa, hdrIdx, headers, map, score };
+}
+function excelSerialToISO(n) { return new Date(Math.round((n - 25569) * 864e5)).toISOString().slice(0, 10); }
+function parseDate(v) {
+  if (v instanceof Date && !isNaN(v)) return v.toISOString().slice(0, 10);
+  if (typeof v === "number" && v > 20000 && v < 80000) return excelSerialToISO(v);
+  const s = String(v ?? "").trim();
+  let m = s.match(/^(\d{1,2})[./](\d{1,2})[./](\d{2,4})/);
+  if (m) { let y = m[3].length === 2 ? "20" + m[3] : m[3]; return y + "-" + m[2].padStart(2, "0") + "-" + m[1].padStart(2, "0"); }
+  m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return m[1] + "-" + m[2].padStart(2, "0") + "-" + m[3].padStart(2, "0");
+  return "";
+}
+function parseTime(v) {
+  if (typeof v === "number" && isFinite(v)) {
+    const mins = Math.round((v - Math.floor(v)) * 1440) % 1440;
+    return String(Math.floor(mins / 60)).padStart(2, "0") + ":" + String(mins % 60).padStart(2, "0");
+  }
+  const m = String(v ?? "").match(/(\d{1,2}):(\d{2})/);
+  return m ? m[1].padStart(2, "0") + ":" + m[2] : "";
+}
+function parseAmount(v) {
+  if (typeof v === "number") return isFinite(v) ? v : NaN;
+  let s = String(v ?? "").replace(/[\s  ₸]/g, "").replace(/тг\.?|kzt/gi, "");
+  if (!s) return NaN;
+  if (s.includes(",") && s.includes(".")) s = s.replace(/,/g, ""); else s = s.replace(",", ".");
+  const n = parseFloat(s);
+  return isFinite(n) ? n : NaN;
+}
+const cellStr = (v) => (v == null ? "" : typeof v === "number" ? String(v) : String(v).trim());
+
+function classify(get, map) {
+  const status = norm(get("status")), method = norm(get("method")), emp = cellStr(get("emp"));
+  const recognized = map.status >= 0
+    ? !(NEG_EXACT.includes(status) || NEG_PART.some((w) => status.includes(w)))
+    : !!(method || emp);
+  if (!recognized) return "n";
+  const manual = map.method >= 0 ? /руч|manual/.test(method) : !!emp;
+  return manual ? "m" : "a";
+}
+/* Строка хранения: [дата, №док, плательщик, сумма, назначение, класс a|m|n, сотрудник, время, №договора] */
+function extractRows(sheet, map) {
+  const rows = [], dateCount = new Map();
+  let skipped = 0;
+  for (let r = sheet.hdrIdx + 1; r < sheet.aoa.length; r++) {
+    const row = sheet.aoa[r] || [];
+    const get = (k) => (map[k] >= 0 ? row[map[k]] : "");
+    if (row.some((v) => typeof v === "string" && /^(итого|всего)/i.test(v.trim()))) { skipped++; continue; }
+    const amt = parseAmount(get("amt"));
+    if (map.amt < 0 || isNaN(amt) || amt === 0) { if (row.some((v) => cellStr(v))) skipped++; continue; }
+    const d = parseDate(get("date"));
+    if (d) dateCount.set(d, (dateCount.get(d) || 0) + 1);
+    const cls = classify(get, map);
+    let emp = cellStr(get("emp"));
+    if (cls === "m" && !emp) emp = "Не указан";
+    rows.push([d, cellStr(get("no")), cellStr(get("payer")), Math.round(amt * 100) / 100, cellStr(get("purpose")), cls, cls === "m" ? emp : "", cls === "m" ? parseTime(get("time")) : parseTime(get("time")), cellStr(get("contract"))]);
+  }
+  let dateGuess = "";
+  for (const [d, c] of dateCount) if (!dateGuess || c > dateCount.get(dateGuess)) dateGuess = d;
+  return { rows, skipped, dateGuess };
+}
+async function readWorkbook(file) {
+  const buf = await file.arrayBuffer();
+  if (/\.csv$/i.test(file.name)) {
+    let text = new TextDecoder("utf-8").decode(buf);
+    if (text.includes(String.fromCharCode(0xFFFD))) text = new TextDecoder("windows-1251").decode(buf);
+    return XLSX.read(text.replace(/^﻿/, ""), { type: "string", raw: true });
+  }
+  return XLSX.read(new Uint8Array(buf), { type: "array" });
+}
+
+/* ============ Пример данных (5 дней, не сохраняется) ============ */
+function buildSample() {
+  // День 27.11.2026 совпадает с тестовым файлом «Выписка_27.11.2026.xlsx».
+  const d27 = "2026-11-27";
+  const base = [
+    ["1184","ТОО «Сарыарка Моторс»",185000,"Оплата страховой премии (1-й взнос) по договору КАСКО № КС-2026-00418 от 25.11.2026, без НДС","a","","09:05","КС-2026-00418"],
+    ["1185","ТОО «Достык Транс»",21450,"Оплата за страхование автомобилей, без НДС","m","Иванов","10:14","ОГ-2026-01192"],
+    ["1186","АО «Шымкент Агро Трейд»",156400,"Страховой взнос за IV кв. 2026 по дог. ИМ-2026-00231, без НДС","a","","09:05","ИМ-2026-00231"],
+    ["1187","ТОО «Медисервис Юг»",120000,"Взнос за ноябрь 2026 по договору ДМС-2026-00077 от 01.09.2026","a","","09:05","ДМС-2026-00077"],
+    ["1188","ТОО «Сырдария Агро Холдинг»",64000,"Оплата по счёту № 318 от 20.11.2026","m","Петров","10:22","ИМ-2026-00238"],
+    ["1189","ТОО «Кызылорда Строй Монтаж»",98500,"Оплата по договору ГПР-2026-00152 за IV квартал","a","","09:05","ГПР-2026-00152"],
+    ["1190","ТОО «Береке Курылыс»",18700,"Страховой взнос за IV квартал","m","Иванов","10:31","НС-2026-00507"],
+    ["1191","ТОО «Алтын Жол Логистик»",24750,"Оплата страховой премии по полису ОГ-2026-01184, без НДС","a","","09:05","ОГ-2026-01184"],
+    ["1192","ИП Жумабеков Е.С.",76300,"Ежемесячный взнос по КС-2026-00433","a","","09:05","КС-2026-00433"],
+    ["1193","Касымова Динара Болатовна",17500,"Страховка машина","m","Иванов","11:05","ОГ-2026-01199"],
+    ["1194","ТОО «Туркестан Энерго Сервис»",18200,"Страхование от несчастных случаев, дог. НС-2026-00512","a","","09:05","НС-2026-00512"],
+    ["1195","ТОО «Жетысу Логистик Центр»",31400,"Взнос по медстрахованию сотрудников за ноябрь","m","Петров","11:40","ДМС-2026-00079"],
+    ["1196","ТОО «Арай Маркет»",52000,"Оплата по договору страхования имущества ИМ-2026-00245","a","","09:05","ИМ-2026-00245"],
+    ["1197","ИП Оспанов Т.Б.",12800,"Страхование от НС","m","Сидоров","12:03","НС-2026-00515"],
+    ["1198","Сейткали Айгерим Маратовна",15600,"ОГПО ВТС ОГ-2026-01207 Сейткали А.М.","a","","09:05","ОГ-2026-01207"],
+    ["1199","ТОО «Озат Фарм»",30000,"Взнос за ноябрь по ДМС-2026-00081","a","","09:05","ДМС-2026-00081"],
+    ["1200","ТОО «Мерей Сервис»",17500,"Оплата страховой премии, без НДС","m","Петров","14:15","ОГ-2026-01201"],
+    ["1201","ИП Абдрахманова Г.К.",9400,"Оплата по договору НС-2026-00519","a","","09:05","НС-2026-00519"],
+    ["1202","ТОО «Бирлик Металл»",18500,"Ежемесячный платёж по договору страхования","m","Сидоров","15:47","ГПР-2026-00149"],
+    ["1203","Нурланов Данияр Ерланович",12000,"Полис ОГ-2026-01213 Нурланов Д.Е.","a","","09:05","ОГ-2026-01213"],
+  ];
+  const days = new Map();
+  days.set(d27, { date: d27, fileName: "Выписка_27.11.2026.xlsx (пример)", uploadedAt: "", rows: base.map((r) => [d27, ...r]) });
+  let seed = 2611;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const pick = (a) => a[Math.floor(rnd() * a.length)];
+  const payers = ["ТОО «Каспий Ойл Сервис»","ИП Ахметова С.Р.","ТОО «Самал Трейд»","АО «Тараз Химпром»","Есенов Бауыржан Каиргалиевич","ТОО «Атамекен Агро»","ИП Ким В.Л.","ТОО «Әділет Транс»","ТОО «Алатау Девелопмент»","Мухамеджанова Асель Ерковна","ТОО «Байтерек Фуд»","ТОО «Номад Карго»"];
+  const kinds = [["ОГ","ОГПО ВТС"],["КС","КАСКО"],["ДМС","ДМС"],["ИМ","Имущество"],["НС","НС"],["ГПР","ГПО работодателя"]];
+  const vague = ["Оплата страховой премии, без НДС","Страховой взнос за ноябрь","Оплата по счёту на оплату","Страховка авто","Взнос по страхованию сотрудников","Оплата согласно договору"];
+  const emps = ["Иванов","Иванов","Петров","Петров","Сидоров"];
+  let docNo = 1080;
+  for (let k = 4; k >= 1; k--) {
+    const date = addDays(d27, -k);
+    const n = 14 + Math.floor(rnd() * 9), rows = [];
+    for (let i = 0; i < n; i++) {
+      const kind = pick(kinds), contract = kind[0] + "-2026-0" + (1000 + Math.floor(rnd() * 900));
+      const amt = Math.round((8000 + rnd() * rnd() * 190000) / 50) * 50;
+      const r = rnd();
+      const t = String(9 + Math.floor(rnd() * 8)).padStart(2, "0") + ":" + String(Math.floor(rnd() * 60)).padStart(2, "0");
+      if (r < 0.6) rows.push([date, String(docNo++), pick(payers), amt, "Оплата по договору " + kind[1] + " № " + contract + ", без НДС", "a", "", "09:05", contract]);
+      else if (r < 0.92) rows.push([date, String(docNo++), pick(payers), amt, pick(vague), "m", pick(emps), t, contract]);
+      else rows.push([date, String(docNo++), pick(payers), amt, pick(vague), "n", "", "", ""]);
+    }
+    days.set(date, { date, fileName: "Пример за " + ruDate(date), uploadedAt: "", rows });
+  }
+  return days;
+}
+
+/* ============ Состояние ============ */
+const state = {
+  storage: "loading",     // loading | db | memory
+  stored: new Map(),      // date -> {date, fileName, sheet, uploadedAt, rows, partIds}
+  sample: null,           // Map при показе примера
+  sampleForced: false,
+  from: "", to: "", preset: "last", userPeriod: false,
+  imp: null,              // текущий импорт
+  confirmDelete: "",
+  readOnly: false,
+};
+let db = null, col = null, downloads = null;
+const activeDays = () => (state.sample ? state.sample : state.stored);
+
+/* ============ Хранилище ============ */
+const PART_ROWS = 500;
+function rebuildFromSnapshot(snap) {
+  const groups = new Map();
+  for (const doc of snap.docs) {
+    const v = doc.data();
+    if (!v || typeof v.date !== "string" || !Array.isArray(v.rows)) continue;
+    if (!groups.has(v.date)) groups.set(v.date, []);
+    groups.get(v.date).push({ id: doc.id, v });
+  }
+  const out = new Map();
+  for (const [date, parts] of groups) {
+    parts.sort((a, b) => a.v.part - b.v.part);
+    const need = parts[0].v.parts || 1;
+    const stamp = parts[0].v.uploadedAt;
+    const cur = parts.filter((p) => p.v.uploadedAt === stamp && p.v.parts === need);
+    if (cur.length < need) { // день ещё дописывается — берём прошлую версию, если была
+      if (state.stored.has(date)) out.set(date, state.stored.get(date));
+      continue;
+    }
+    out.set(date, {
+      date, fileName: String(cur[0].v.fileName || ""), sheet: String(cur[0].v.sheet || ""), uploadedAt: stamp,
+      rows: cur.slice(0, need).flatMap((p) => p.v.rows), partIds: parts.map((p) => p.id),
+    });
+  }
+  state.stored = out;
+}
+async function initStorage() {
+  try { downloads = await claude.use("downloads"); } catch { downloads = null; }
+  try { db = await claude.use("db"); } catch { db = null; }
+  if (!db) { state.storage = "memory"; lsLoad(); afterStorage(); return; }
+  col = db.collection("days");
+  let timer = setTimeout(() => { if (state.storage === "loading") { showNotice("Сохранённые загрузки пока не получены — проверьте соединение. Можно работать с примером или загрузить файл."); } }, 10000);
+  col.onSnapshot((snap) => {
+    rebuildFromSnapshot(snap);
+    if (!snap.metadata.fromCache) { clearTimeout(timer); }
+    const first = state.storage === "loading";
+    state.storage = "db";
+    if (first) afterStorage(); else { if (!state.sample) fixPeriod(); renderAll(); }
+  }, (err) => {
+    clearTimeout(timer);
+    state.storage = "memory";
+    afterStorage("Сохранённые загрузки недоступны (" + err.code + "). Новые данные будут жить только в этой вкладке.");
+  });
+}
+function afterStorage(msg) {
+  if (state.stored.size === 0 && !state.imp) { state.sample = buildSample(); state.sampleForced = false; }
+  else if (!state.sampleForced) state.sample = null;
+  fixPeriod(true);
+  renderNotice(msg);
+  renderAll();
+}
+async function saveDay(day) {
+  const parts = [];
+  for (let i = 0; i < day.rows.length; i += PART_ROWS) parts.push(day.rows.slice(i, i + PART_ROWS));
+  if (!parts.length) parts.push([]);
+  if (state.storage !== "db") { state.stored.set(day.date, { ...day, partIds: [] }); lsSave(); return; }
+  const old = state.stored.get(day.date);
+  const ids = [];
+  for (let k = 0; k < parts.length; k++) {
+    const id = day.date + "_" + k;
+    ids.push(id);
+    await col.doc(id).set({ date: day.date, part: k, parts: parts.length, fileName: day.fileName, sheet: day.sheet, uploadedAt: day.uploadedAt, rows: parts[k] });
+  }
+  if (old) for (const id of old.partIds || []) if (!ids.includes(id)) await col.doc(id).delete();
+}
+async function deleteDay(date) {
+  const d = state.stored.get(date);
+  if (!d) return;
+  if (state.storage === "db") { for (const id of d.partIds || []) await col.doc(id).delete(); }
+  state.stored.delete(date);
+  if (state.storage !== "db") lsSave();
+}
+/* Без общего хранилища дни сохраняются в этом браузере (localStorage). */
+const LS_KEY = "sverka-platezhey-days-v1";
+function lsLoad() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(LS_KEY) || "[]");
+    for (const d of arr) if (d && typeof d.date === "string" && Array.isArray(d.rows)) state.stored.set(d.date, { ...d, partIds: [] });
+  } catch { /* хранилище браузера недоступно */ }
+}
+function lsSave() {
+  try { localStorage.setItem(LS_KEY, JSON.stringify([...state.stored.values()].map(({ partIds, ...d }) => d))); }
+  catch { toast("Браузер не дал сохранить данные — они останутся только до закрытия вкладки."); }
+}
+
+/* ============ Период ============ */
+function fixPeriod(force) {
+  const dates = [...activeDays().keys()].sort();
+  if (!dates.length) { state.from = state.to = ""; return; }
+  const last = dates[dates.length - 1], first = dates[0];
+  if (force || !state.userPeriod || !state.from) { applyPreset(state.userPeriod ? state.preset : "last", true); return; }
+  if (state.preset !== "custom") applyPreset(state.preset, true);
+  if (state.to < first || state.from > last) applyPreset("last", true);
+}
+function applyPreset(p, silent) {
+  const dates = [...activeDays().keys()].sort();
+  if (!dates.length) return;
+  const last = dates[dates.length - 1];
+  state.preset = p;
+  if (p === "last") { state.from = state.to = last; }
+  else if (p === "week") { state.from = addDays(last, -6); state.to = last; }
+  else if (p === "month") { state.from = addDays(last, -29); state.to = last; }
+  else if (p === "all") { state.from = dates[0]; state.to = last; }
+  if (!silent) { state.userPeriod = true; renderAll(); }
+}
+function daysInPeriod() {
+  return [...activeDays().values()].filter((d) => d.date >= state.from && d.date <= state.to).sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+/* ============ Расчёт отчёта ============ */
+function aggregate(days) {
+  const z = () => ({ n: 0, sum: 0 });
+  const res = { tot: z(), a: z(), m: z(), n: z(), emps: new Map(), perDay: [], unrec: [], manualRows: [], all: [] };
+  for (const day of days) {
+    const pd = { date: day.date, tot: z(), a: z(), m: z(), n: z() };
+    for (const r of day.rows) {
+      const [d, no, payer, amt, purpose, cls, emp, time, contract] = r;
+      const row = { day: day.date, d: d || day.date, no, payer, amt, purpose, cls, emp, time, contract };
+      res.all.push(row);
+      for (const t of [res.tot, pd.tot, res[cls], pd[cls]]) { t.n++; t.sum += amt; }
+      if (cls === "n") res.unrec.push(row);
+      if (cls === "m") {
+        res.manualRows.push(row);
+        const name = emp || "Не указан";
+        if (!res.emps.has(name)) res.emps.set(name, { name, n: 0, sum: 0, days: new Set(), first: "", last: "" });
+        const e = res.emps.get(name);
+        e.n++; e.sum += amt; e.days.add(day.date);
+        const key = day.date + " " + (time || "");
+        if (time) { if (!e.first || key < e.first) e.first = key; if (!e.last || key > e.last) e.last = key; }
+      }
+    }
+    res.perDay.push(pd);
+  }
+  res.unrec.sort((a, b) => b.amt - a.amt);
+  res.manualRows.sort((a, b) => (a.day + a.time < b.day + b.time ? -1 : 1));
+  res.empList = [...res.emps.values()].sort((a, b) => b.n - a.n || b.sum - a.sum);
+  return res;
+}
+const fmtStamp = (key, single) => { if (!key) return "—"; const [d, t] = key.split(" "); return single ? t : ruShort(d) + " " + t; };
+const periodLabel = () => (state.from === state.to ? "за " + ruDate(state.from) : "за " + ruDate(state.from) + " — " + ruDate(state.to));
+
+/* ============ Отрисовка ============ */
+function showNotice(msg, actions) { const n = $("#notice"); n.replaceChildren(h("p", null, msg), actions ? h("div", { class: "actions" }, actions) : null); n.hidden = false; }
+function renderNotice(extra) {
+  if (state.sample) {
+    const why = state.stored.size ? "Показан пример за 5 дней — он не сохраняется." : "Пока нет загруженных дней — показан пример за 5 дней. Загрузите результат привязки за день, чтобы увидеть свои данные.";
+    showNotice(why, state.stored.size ? [h("button", { class: "btn small", type: "button", onclick: () => { state.sample = null; state.sampleForced = false; fixPeriod(true); renderNotice(); renderAll(); } }, "Вернуться к своим данным")] : null);
+  } else if (state.storage === "memory") {
+    showNotice(extra || "Общее хранилище недоступно: загруженные дни сохраняются только в этом браузере и не видны коллегам.");
+  } else if (state.readOnly) {
+    showNotice("У вас доступ только на просмотр: загрузки и удаление дней недоступны.");
+  } else $("#notice").hidden = true;
+}
+function renderPeriod() {
+  for (const b of document.querySelectorAll("#chips .chip")) b.setAttribute("aria-pressed", String(b.dataset.p === state.preset));
+  const dates = [...activeDays().keys()].sort();
+  for (const id of ["from", "to"]) { const el = $("#" + id); el.value = state[id]; el.min = dates[0] || ""; el.max = dates[dates.length - 1] || ""; }
+}
+function kpi(cls, label, c, tot) {
+  return h("div", { class: "kpi" },
+    h("div", { class: "k-label" }, h("span", { class: "dot " + cls }), label),
+    h("div", { class: "k-n" }, nfInt.format(c.n), tot ? h("small", null, pct(c.n, tot.n)) : null),
+    h("div", { class: "k-sum" }, money(c.sum)));
+}
+function stackBar(a, m, n, total) {
+  const w = (x) => (total ? (x / total) * 100 : 0).toFixed(2) + "%";
+  return h("div", { class: "bar", role: "img", "aria-label": "Автоматически " + pct(a, total) + ", вручную " + pct(m, total) + ", не привязано " + pct(n, total) + " по сумме" },
+    a ? h("span", { class: "c-auto", style: "width:" + w(a) }) : null,
+    m ? h("span", { class: "c-manual", style: "width:" + w(m) }) : null,
+    n ? h("span", { class: "c-none", style: "width:" + w(n) }) : null);
+}
+function renderReport() {
+  const root = $("#report");
+  const days = daysInPeriod();
+  if (state.storage === "loading" && !state.sample) { root.replaceChildren(h("p", { class: "empty" }, "Загружаем сохранённые дни…")); return; }
+  if (!days.length) {
+    root.replaceChildren(h("div", { class: "card" }, h("h2", null, "Нет данных за выбранный период"), h("p", { class: "muted", style: "margin:0" }, "Загрузите результат привязки за день или выберите другой период.")));
+    return;
+  }
+  const R = aggregate(days);
+  const single = days.length === 1;
+  const recognizedN = R.a.n + R.m.n;
+
+  const lead = h("section", { class: "lead" },
+    h("span", { class: "eyebrow" }, (state.sample ? "Пример · " : "") + periodLabel() + (single ? "" : " · " + days.length + " " + plural(days.length, "день", "дня", "дней"))),
+    h("h2", null, "Автоматически распознано " + pct(R.a.n, R.tot.n) + " платежей — " + R.a.n + " из " + R.tot.n + " на " + money(R.a.sum)),
+    h("p", null, "Вручную привязали " + R.m.n + " " + plural(R.m.n, "платёж", "платежа", "платежей") + " на " + money(R.m.sum) +
+      (R.n.n ? "; без привязки осталось " + R.n.n + " на " + money(R.n.sum) + "." : "; без привязки не осталось ни одного платежа.") +
+      " Всего привязано " + pct(recognizedN, R.tot.n) + " платежей."));
+
+  const kpis = h("section", { class: "kpis", "aria-label": "Показатели" },
+    kpi("c-total", "Всего загружено", R.tot), kpi("c-auto", "Распознано автоматически", R.a, R.tot),
+    kpi("c-manual", "Не распознано, привязано вручную", R.m, R.tot), kpi("c-none", "Не привязано", R.n, R.tot));
+
+  const sumbar = h("section", { class: "sumbar", "aria-label": "Распределение по сумме" },
+    stackBar(R.a.sum, R.m.sum, R.n.sum, R.tot.sum),
+    h("div", { class: "legend" },
+      h("span", null, h("i", { class: "dot c-auto" }), "Автоматически " + pct(R.a.sum, R.tot.sum) + " суммы"),
+      h("span", null, h("i", { class: "dot c-manual" }), "Вручную " + pct(R.m.sum, R.tot.sum)),
+      h("span", null, h("i", { class: "dot c-none" }), "Не привязано " + pct(R.n.sum, R.tot.sum))));
+
+  // Ручная привязка по сотрудникам
+  const maxShare = Math.max(1, ...R.empList.map((e) => e.n));
+  const empBody = R.empList.map((e) => h("tr", null,
+    h("td", null, e.name),
+    h("td", { class: "num" }, e.n),
+    h("td", { class: "num" }, money(e.sum)),
+    h("td", { class: "num" }, h("div", { class: "share" }, h("i", { style: "width:" + Math.round((e.n / maxShare) * 48) + "px" }), pct(e.n, R.m.n))),
+    h("td", { class: "num mono" }, single ? fmtStamp(e.first, true) + "–" + fmtStamp(e.last, true) : fmtStamp(e.first) + " – " + fmtStamp(e.last))));
+  const empCard = h("section", { class: "card" },
+    h("div", { class: "card-head" }, h("h3", null, "Кто привязывал платежи вручную"), h("span", { class: "muted" }, R.empList.length + " " + plural(R.empList.length, "сотрудник", "сотрудника", "сотрудников"))),
+    R.empList.length ? h("div", { class: "scroll" }, h("table", null,
+      h("thead", null, h("tr", null, h("th", null, "Сотрудник"), h("th", { class: "num" }, "Платежей"), h("th", { class: "num" }, "Сумма"), h("th", { class: "num" }, "Доля ручных"), h("th", { class: "num" }, single ? "Первая–последняя" : "Первая – последняя"))),
+      h("tbody", null, empBody,
+        h("tr", { class: "total" }, h("td", null, "Итого вручную"), h("td", { class: "num" }, R.m.n), h("td", { class: "num" }, money(R.m.sum)), h("td", { class: "num" }, "100%"), h("td", null)),
+        h("tr", { class: "sub" }, h("td", null, "Автоматически"), h("td", { class: "num" }, R.a.n), h("td", { class: "num" }, money(R.a.sum)), h("td", null), h("td", null))))) :
+      h("p", { class: "empty" }, "За период не было ручных привязок."));
+
+  // Динамика по дням
+  const dynCard = h("section", { class: "card" },
+    h("div", { class: "card-head" }, h("h3", null, "Динамика по дням"), h("span", { class: "muted" }, "доля авто, шт.")),
+    h("div", null, R.perDay.slice().reverse().map((pd) => h("div", { class: "dyn-row" },
+      h("span", { class: "mono" }, ruDate(pd.date)),
+      stackBar(pd.a.sum, pd.m.sum, pd.n.sum, pd.tot.sum),
+      h("span", { class: "pct" }, pct(pd.a.n, pd.tot.n)),
+      h("span", { class: "dyn-meta" }, pd.tot.n + " шт. · " + money(pd.tot.sum) + " · вручную " + pd.m.n + (pd.n.n ? " · без привязки " + pd.n.n : ""))))));
+
+  // Нераспознанные
+  const unrecCard = h("section", { class: "card" },
+    h("div", { class: "card-head" }, h("h3", null, "Платежи без привязки"), h("span", { class: "muted" }, R.n.n ? R.n.n + " шт. · " + money(R.n.sum) : "по убыванию суммы")),
+    R.unrec.length ? h("div", { class: "scroll" }, h("table", null,
+      h("thead", null, h("tr", null, h("th", null, "Дата"), h("th", null, "№ док."), h("th", null, "Плательщик"), h("th", { class: "num" }, "Сумма"), h("th", null, "Назначение платежа"))),
+      h("tbody", null, R.unrec.map((r) => h("tr", null, h("td", { class: "mono" }, ruDate(r.d)), h("td", { class: "mono" }, r.no), h("td", null, r.payer), h("td", { class: "num" }, money(r.amt)), h("td", { class: "purpose" }, r.purpose)))))) :
+      h("p", { class: "empty" }, "Все платежи за период привязаны к договорам."));
+
+  // Загруженные дни
+  const allDays = [...activeDays().values()].sort((a, b) => (a.date < b.date ? 1 : -1));
+  const canEdit = !state.sample && !state.readOnly;
+  const daysCard = h("section", { class: "card" },
+    h("div", { class: "card-head" }, h("h3", null, state.sample ? "Дни в примере" : "Загруженные дни"), h("span", { class: "muted" }, allDays.length + " " + plural(allDays.length, "день", "дня", "дней"))),
+    h("div", { class: "days-list" }, allDays.map((d) => {
+      const sum = d.rows.reduce((s, r) => s + r[3], 0);
+      const auto = d.rows.filter((r) => r[5] === "a").length;
+      const confirming = state.confirmDelete === d.date;
+      return h("div", { class: "day-item" },
+        h("div", { class: "info" },
+          h("span", null, h("b", { class: "mono" }, ruDate(d.date)), " · " + d.rows.length + " шт. · " + money(sum) + " · авто " + pct(auto, d.rows.length)),
+          h("span", { class: "muted", style: "font-size:0.82rem" }, d.fileName + (d.sheet ? ", лист «" + d.sheet + "»" : "") + (d.uploadedAt ? " · загружено " + new Date(d.uploadedAt).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" }) : ""))),
+        h("div", { class: "actions" },
+          h("button", { class: "btn small", type: "button", onclick: () => { state.preset = "custom"; state.userPeriod = true; state.from = state.to = d.date; renderAll(); } }, "Показать"),
+          canEdit ? (confirming
+            ? [h("span", { class: "muted", style: "align-self:center" }, "Удалить день?"),
+               h("button", { class: "btn small danger", type: "button", onclick: async () => { try { await deleteDay(d.date); toast("Данные за " + ruDate(d.date) + " удалены"); } catch (e) { toast("Не удалось удалить: " + (e.code || e.message)); } state.confirmDelete = ""; if (state.stored.size === 0) afterStorage(); else { fixPeriod(); renderAll(); } } }, "Да, удалить"),
+               h("button", { class: "btn small", type: "button", onclick: () => { state.confirmDelete = ""; renderAll(); } }, "Отмена")]
+            : h("button", { class: "btn small danger", type: "button", onclick: () => { state.confirmDelete = d.date; renderAll(); } }, "Удалить")) : null));
+    })));
+
+  root.replaceChildren(lead, kpis, sumbar, h("div", { class: "grid2" }, empCard, dynCard), unrecCard, daysCard);
+}
+
+/* ============ Импорт: панель сопоставления ============ */
+async function handleFile(file) {
+  if (!file) return;
+  if (!/\.(xlsx|xls|csv)$/i.test(file.name)) { toast("Нужен файл .xlsx, .xls или .csv"); return; }
+  if (typeof XLSX === "undefined") { toast("Библиотека чтения Excel не загрузилась — обновите страницу"); return; }
+  try {
+    const wb = await readWorkbook(file);
+    const sheets = wb.SheetNames.map((n) => analyzeSheet(n, wb.Sheets[n]));
+    let sel = 0;
+    sheets.forEach((s, i) => { if (s.score > sheets[sel].score) sel = i; });
+    state.imp = { fileName: file.name, sheets, sel, date: "", saving: false };
+    const ex = extractRows(sheets[sel], sheets[sel].map);
+    state.imp.date = ex.dateGuess || new Date().toISOString().slice(0, 10);
+    renderImport();
+    $("#importPanel").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  } catch (e) {
+    toast("Не удалось прочитать файл: " + (e && e.message ? e.message : "неизвестная ошибка"));
+  }
+}
+function renderImport() {
+  const panel = $("#importPanel");
+  const imp = state.imp;
+  if (!imp) { panel.hidden = true; panel.replaceChildren(); $("#drop").hidden = false; return; }
+  $("#drop").hidden = true;
+  const sh = imp.sheets[imp.sel];
+  const ex = extractRows(sh, sh.map);
+  const c = { a: 0, m: 0, n: 0 }; let sum = 0; const emps = new Set();
+  for (const r of ex.rows) { c[r[5]]++; sum += r[3]; if (r[5] === "m") emps.add(r[6]); }
+  const exists = state.storage !== "loading" && state.stored.get(imp.date);
+  const missingReq = FIELDS.filter((f) => f.req && sh.map[f.key] < 0);
+
+  const sheetSel = h("select", { id: "impSheet", onchange: (e) => { imp.sel = +e.target.value; const s = imp.sheets[imp.sel]; const g = extractRows(s, s.map).dateGuess; if (g) imp.date = g; renderImport(); } },
+    imp.sheets.map((s, i) => h("option", { value: i, selected: i === imp.sel }, s.name)));
+  const dateIn = h("input", { type: "date", id: "impDate", value: imp.date, onchange: (e) => { imp.date = e.target.value; renderImport(); } });
+
+  const mapGrid = h("div", { class: "map-grid" }, FIELDS.map((f) => h("div", { class: "field" },
+    h("label", { for: "map-" + f.key }, f.label, f.req ? h("span", { class: "req" }, " *") : null),
+    h("select", { id: "map-" + f.key, onchange: (e) => { sh.map[f.key] = +e.target.value; renderImport(); } },
+      h("option", { value: -1, selected: sh.map[f.key] < 0 }, "— нет —"),
+      sh.headers.map((hd, i) => h("option", { value: i, selected: sh.map[f.key] === i }, hd))))));
+
+  const preview = ex.rows.slice(0, 5);
+  const label = { a: "Автоматически", m: "Вручную", n: "Не привязан" };
+  const canSave = !imp.saving && !missingReq.length && ex.rows.length && imp.date && !state.readOnly;
+
+  panel.replaceChildren(
+    h("div", { class: "panel-head" },
+      h("div", null, h("span", { class: "eyebrow" }, "Загрузка файла"), h("h2", null, imp.fileName)),
+      h("span", { class: "muted" }, "Заголовки найдены в строке " + (sh.hdrIdx + 1))),
+    h("div", { class: "form-row" },
+      h("div", { class: "field" }, h("label", { for: "impSheet" }, "Лист"), sheetSel),
+      h("div", { class: "field" }, h("label", { for: "impDate" }, "Дата выгрузки"), dateIn)),
+    h("div", null, h("h3", { style: "margin-bottom:8px" }, "Сопоставление колонок"), mapGrid),
+    missingReq.length ? h("p", { class: "warn" }, "Не найдена колонка «" + missingReq.map((f) => f.label).join("», «") + "» — выберите её в списке выше.") : null,
+    sh.map.emp < 0 && !missingReq.length ? h("p", { class: "warn" }, "Нет колонки с сотрудником — отчёт по ручной привязке покажет всех как «Не указан».") : null,
+    h("div", { class: "stats-line" },
+      h("span", null, h("b", null, ex.rows.length), " " + plural(ex.rows.length, "платёж", "платежа", "платежей")),
+      h("span", null, h("b", null, money(sum))),
+      h("span", null, h("i", { class: "dot c-auto", style: "display:inline-block;margin-right:6px" }), "авто ", h("b", null, c.a)),
+      h("span", null, h("i", { class: "dot c-manual", style: "display:inline-block;margin-right:6px" }), "вручную ", h("b", null, c.m), emps.size ? " (" + [...emps].join(", ") + ")" : ""),
+      h("span", null, h("i", { class: "dot c-none", style: "display:inline-block;margin-right:6px" }), "не привязано ", h("b", null, c.n)),
+      ex.skipped ? h("span", { class: "muted" }, "пропущено строк без суммы или итоговых: " + ex.skipped) : null),
+    preview.length ? h("div", { class: "scroll" }, h("table", null,
+      h("thead", null, h("tr", null, h("th", null, "Дата"), h("th", null, "№ док."), h("th", null, "Плательщик"), h("th", { class: "num" }, "Сумма"), h("th", null, "Привязка"), h("th", null, "Сотрудник"), h("th", null, "Время"))),
+      h("tbody", null, preview.map((r) => h("tr", null, h("td", { class: "mono" }, ruDate(r[0])), h("td", { class: "mono" }, r[1]), h("td", null, r[2]), h("td", { class: "num" }, money(r[3])), h("td", null, label[r[5]]), h("td", null, r[6]), h("td", { class: "mono" }, r[7])))))) : null,
+    exists ? h("p", { class: "warn" }, "За " + ruDate(imp.date) + " уже загружено " + exists.rows.length + " " + plural(exists.rows.length, "платёж", "платежа", "платежей") + " — при сохранении данные дня будут заменены.") : null,
+    h("div", { class: "actions" },
+      h("button", { class: "btn primary", type: "button", disabled: !canSave, onclick: commitImport }, imp.saving ? "Сохраняем…" : (exists ? "Заменить данные за " : "Сохранить за ") + ruDate(imp.date)),
+      h("button", { class: "btn", type: "button", onclick: () => { state.imp = null; renderImport(); } }, "Отмена")));
+  panel.hidden = false;
+}
+async function commitImport() {
+  const imp = state.imp; if (!imp) return;
+  const sh = imp.sheets[imp.sel];
+  const ex = extractRows(sh, sh.map);
+  const day = { date: imp.date, fileName: imp.fileName, sheet: sh.name, uploadedAt: new Date().toISOString(), rows: ex.rows };
+  imp.saving = true; renderImport();
+  try {
+    await saveDay(day);
+    if (state.storage === "memory") state.stored.set(day.date, { ...day, partIds: [] });
+    state.imp = null; state.sample = null; state.sampleForced = false;
+    state.preset = "custom"; state.userPeriod = true; state.from = state.to = day.date;
+    renderImport(); renderNotice(); renderAll();
+    toast("Сохранено: " + ruDate(day.date) + ", " + day.rows.length + " " + plural(day.rows.length, "платёж", "платежа", "платежей"));
+  } catch (e) {
+    imp.saving = false;
+    const code = e && e.code;
+    if (code === "invalid_argument") { state.readOnly = true; renderNotice(); toast("Сохранение не разрешено: у вас доступ только на просмотр, или день слишком большой."); }
+    else if (code === "quota_exceeded") toast("Хранилище заполнено — удалите старые дни и повторите.");
+    else toast("Не удалось сохранить (" + (code || (e && e.message) || "ошибка") + "). Повторите попытку.");
+    renderImport();
+  }
+}
+
+/* ============ Excel-отчёт ============ */
+function sheetFrom(aoa, widths, moneyCols, pctCols) {
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws["!cols"] = widths.map((w) => ({ wch: w }));
+  const range = XLSX.utils.decode_range(ws["!ref"]);
+  for (let R = range.s.r; R <= range.e.r; R++) {
+    for (const C of moneyCols || []) { const c = ws[XLSX.utils.encode_cell({ r: R, c: C })]; if (c && c.t === "n") c.z = "#,##0.00"; }
+    for (const C of pctCols || []) { const c = ws[XLSX.utils.encode_cell({ r: R, c: C })]; if (c && c.t === "n") c.z = "0.0%"; }
+  }
+  return ws;
+}
+const clsName = { a: "Автоматически", m: "Вручную", n: "—" };
+const clsStatus = { a: "Распознан", m: "Не распознан, привязан вручную", n: "Не распознан, не привязан" };
+function buildWorkbook() {
+  const days = daysInPeriod();
+  const R = aggregate(days);
+  const single = days.length === 1;
+  const wb = XLSX.utils.book_new();
+  const share = (a, b) => (b ? a / b : 0);
+
+  const s1 = [
+    ["Сверка платежей — сводка " + periodLabel()],
+    ["Сформировано: " + new Date().toLocaleString("ru-RU") + (state.sample ? " (демонстрационные данные)" : "")],
+    [],
+    ["Показатель", "Платежей", "Сумма, ₸", "Доля, шт."],
+    ["Всего загружено", R.tot.n, R.tot.sum, 1],
+    ["Распознано (привязано) всего", R.a.n + R.m.n, R.a.sum + R.m.sum, share(R.a.n + R.m.n, R.tot.n)],
+    ["  — автоматически", R.a.n, R.a.sum, share(R.a.n, R.tot.n)],
+    ["  — не распознано, привязано вручную", R.m.n, R.m.sum, share(R.m.n, R.tot.n)],
+    ["Не распознано и не привязано", R.n.n, R.n.sum, share(R.n.n, R.tot.n)],
+    [],
+    ["По дням"],
+    ["Дата", "Всего, шт.", "Всего, ₸", "Авто, шт.", "Авто, ₸", "Вручную, шт.", "Вручную, ₸", "Не привязано, шт.", "Не привязано, ₸", "Доля авто, шт."],
+    ...R.perDay.map((p) => [ruDate(p.date), p.tot.n, p.tot.sum, p.a.n, p.a.sum, p.m.n, p.m.sum, p.n.n, p.n.sum, share(p.a.n, p.tot.n)]),
+  ];
+  const ws1 = sheetFrom(s1, [38, 11, 16, 11, 16, 12, 16, 16, 16, 13], [2, 4, 6, 8], []);
+  for (let r = 4; r <= 8; r++) { const c = ws1[XLSX.utils.encode_cell({ r, c: 3 })]; if (c) c.z = "0.0%"; }
+  for (let r = 12; r < s1.length; r++) { const c = ws1[XLSX.utils.encode_cell({ r, c: 9 })]; if (c) c.z = "0.0%"; }
+  XLSX.utils.book_append_sheet(wb, ws1, "Сводка");
+
+  const s2 = [["Сотрудник", "Платежей", "Сумма, ₸", "Доля ручных", "Дней в работе", "Первая привязка", "Последняя привязка"],
+    ...R.empList.map((e) => [e.name, e.n, e.sum, share(e.n, R.m.n), e.days.size, stampFull(e.first), stampFull(e.last)]),
+    ["Итого вручную", R.m.n, R.m.sum, R.m.n ? 1 : 0, "", "", ""],
+    ["Автоматически", R.a.n, R.a.sum, "", "", "", ""]];
+  XLSX.utils.book_append_sheet(wb, sheetFrom(s2, [22, 10, 16, 12, 13, 18, 18], [2], [3]), "Ручная привязка");
+
+  const s3 = [["Дата", "Время", "Сотрудник", "№ документа", "Плательщик", "Сумма, ₸", "№ договора", "Назначение платежа"],
+    ...R.manualRows.map((r) => [ruDate(r.d), r.time, r.emp, r.no, r.payer, r.amt, r.contract, r.purpose])];
+  XLSX.utils.book_append_sheet(wb, sheetFrom(s3, [11, 7, 14, 12, 32, 14, 16, 60], [5]), "Ручная — детально");
+
+  const s4 = [["Дата", "№ документа", "Плательщик", "Сумма, ₸", "Назначение платежа"],
+    ...R.unrec.map((r) => [ruDate(r.d), r.no, r.payer, r.amt, r.purpose])];
+  if (!R.unrec.length) s4.push(["Все платежи за период привязаны", "", "", "", ""]);
+  XLSX.utils.book_append_sheet(wb, sheetFrom(s4, [11, 12, 32, 14, 60], [3]), "Не распознаны");
+
+  const s5 = [["Дата выгрузки", "Дата платежа", "№ документа", "Плательщик", "Сумма, ₸", "Назначение платежа", "Статус", "Способ привязки", "Сотрудник", "Время привязки", "№ договора"],
+    ...R.all.map((r) => [ruDate(r.day), ruDate(r.d), r.no, r.payer, r.amt, r.purpose, clsStatus[r.cls], clsName[r.cls], r.emp, r.cls === "m" ? r.time : "", r.contract])];
+  XLSX.utils.book_append_sheet(wb, sheetFrom(s5, [12, 12, 12, 32, 14, 60, 28, 15, 12, 10, 16], [4]), "Все платежи");
+
+  const name = "Сверка_платежей_" + (single ? ruDate(state.from) : ruDate(state.from) + "-" + ruDate(state.to)) + (state.sample ? "_пример" : "") + ".xlsx";
+  return { wb, name };
+}
+function stampFull(key) { if (!key) return ""; const [d, t] = key.split(" "); return ruDate(d) + " " + t; }
+async function exportExcel() {
+  if (!daysInPeriod().length) { toast("Нет данных за выбранный период"); return; }
+  const { wb, name } = buildWorkbook();
+  if (!downloads) {
+    // Вне claude.ai (например, GitHub Pages) браузер сохраняет файл сам.
+    if (!window.claude) { try { XLSX.writeFile(wb, name, { compression: true }); toast("Отчёт сохранён: " + name); } catch (e) { toast("Не удалось сохранить файл: " + e.message); } }
+    else toast("Скачивание файлов недоступно в этом окне — откройте страницу в браузере claude.ai.");
+    return;
+  }
+  const buf = XLSX.write(wb, { bookType: "xlsx", type: "array", compression: true });
+  try {
+    await downloads.save({ filename: name, data: new Uint8Array(buf) });
+    toast("Отчёт сохранён: " + name);
+  } catch (e) {
+    const code = e && e.code;
+    if (code === "declined") toast("Сохранение отменено");
+    else if (code === "rate_limited") toast("Подождите немного и нажмите ещё раз");
+    else toast("Не удалось сохранить файл (" + (code || "ошибка") + ")");
+  }
+}
+
+/* ============ События ============ */
+function renderAll() { renderPeriod(); renderReport(); $("#btnUpload").disabled = state.readOnly; }
+$("#btnUpload").addEventListener("click", () => $("#fileInput").click());
+$("#btnPick").addEventListener("click", () => $("#fileInput").click());
+$("#fileInput").addEventListener("change", (e) => { handleFile(e.target.files[0]); e.target.value = ""; });
+$("#btnSample").addEventListener("click", () => { state.sample = buildSample(); state.sampleForced = true; state.userPeriod = false; fixPeriod(true); renderNotice(); renderAll(); });
+$("#btnExport").addEventListener("click", exportExcel);
+$("#chips").addEventListener("click", (e) => { const b = e.target.closest(".chip"); if (b) applyPreset(b.dataset.p); });
+for (const id of ["from", "to"]) $("#" + id).addEventListener("change", (e) => {
+  if (!e.target.value) return;
+  state[id] = e.target.value; state.preset = "custom"; state.userPeriod = true;
+  if (state.from > state.to) { if (id === "from") state.to = state.from; else state.from = state.to; }
+  renderAll();
+});
+const drop = $("#drop");
+let dragDepth = 0;
+window.addEventListener("dragenter", (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); dragDepth++; drop.classList.add("over"); } });
+window.addEventListener("dragleave", () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) drop.classList.remove("over"); });
+window.addEventListener("dragover", (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) e.preventDefault(); });
+window.addEventListener("drop", (e) => {
+  if (!e.dataTransfer || !e.dataTransfer.files.length) return;
+  e.preventDefault(); dragDepth = 0; drop.classList.remove("over");
+  handleFile(e.dataTransfer.files[0]);
+});
+
+/* ============ Старт ============ */
+state.sample = buildSample();
+fixPeriod(true);
+renderNotice();
+renderAll();
+if (window.claude && typeof window.claude.use === "function") initStorage();
+else { state.storage = "memory"; lsLoad(); afterStorage(); }
+</script>
