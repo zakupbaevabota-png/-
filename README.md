@@ -35,7 +35,9 @@ powershell -ExecutionPolicy Bypass -File tools\make_test_xlsx.ps1
 
 ## Публикация на GitHub Pages
 
-`docs/index.html` — та же страница, обёрнутая в полный HTML-документ. После правок в `site/index.html` пересоберите её:
+`docs/index.html` и `index.html` в корне — та же страница, обёрнутая в полный HTML-документ (две копии, чтобы Pages работал и с папкой `/docs`, и с `/ (root)`).
+
+Сайт: https://zakupbaevabota-png.github.io/-/ После правок в `site/index.html` пересоберите её:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\build_pages.ps1
